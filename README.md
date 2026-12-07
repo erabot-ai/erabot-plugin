@@ -15,11 +15,14 @@ Then run **`/erabot:scan`** in any repository. It also triggers automatically wh
 
 ## What you get
 
+- Every call on a model that's **shut down, shutting down or quietly rerouted**, with the date and the replacement the provider names (checked against OpenAI, Anthropic and Google's deprecation pages)
 - Every LLM/AI call site, ranked by estimated **$/month of waste**
 - The cause and the fix for each — caching, cheaper-model candidates, caps, trimming
 - **Honest by design:** assumptions are marked, and a model swap is a *candidate* until it's shadow-tested — never claimed as "proven" from static code alone
 
 Want the *verified* fixes — proof each swap holds quality on your real traffic, plus apply-ready diffs and cost-regression alerts on your repo? That's `deep_audit`, below.
+
+Moving off a model that's shutting down? The [model migration audit](https://erabot.ai/migration-audit) ($499, fixed price) tests the replacement on copies of your real requests and hands you the change. If it finds no verified saving or safe replacement, you pay nothing.
 
 ## Also installed: the hosted erabot tools
 
