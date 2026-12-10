@@ -7,7 +7,7 @@ It runs on **your own agent**, so it's free — and it reads your code *deeply*:
 ## Install
 
 ```bash
-claude plugin marketplace add rohan3008/erabot-plugin
+claude plugin marketplace add erabot-ai/erabot-plugin
 claude plugin install erabot@erabot-marketplace
 ```
 

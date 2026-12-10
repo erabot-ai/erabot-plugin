@@ -18,13 +18,13 @@ For each call site record **`file:line`, provider, and the model**. Critically �
 
 **Most production codebases wrap the provider SDK** behind an interface (an `LLM` class with `.invoke()`, a `chat()` helper, a router). If the raw call shapes appear in only one or two files, *that's the wrapper* — **find its callers** to locate the real call sites and their volume. A per-document relevance filter or a per-query classifier hidden behind `.invoke()` is exactly where RAG apps overspend; follow the abstraction, don't stop at it.
 
-**If the repo is a library or framework** (the wrapper's only callers are in examples or tests), every user of it inherits its defaults. Report the library's own default model, loop and caps. Don't count example call sites toward the dollars, but list any example that uses a model from **Model shutdown dates** in one line.
+**If the repo is a library or framework** (the wrapper's only callers are in examples or tests), every user of it inherits its defaults. Report the library's own default model, loop and caps. Don't count example call sites toward the dollars, but list any example that uses a model listed in `shutdowns.md` in one line.
 
 **On a large repo, stay cheap:** first *count* the matches and cluster the call sites by module with grep — do not read files yet. Then deep-read only the handful of highest-volume sites plus the model config. Never read the whole tree; a scan that tries to is both slow and expensive on the user's own tokens.
 
 ### 2 · Analyze each site against the cost taxonomy (biggest money first)
 
-0. **Model shut down, shutting down, or rerouted — check every resolved model first.** Look it up in **Model shutdown dates** below. A call on a model that's already shut down fails today; one that's shutting down fails on its date; a rerouted model keeps answering, but from a different model, so quality and cost can change with no error. Rank these above every dollar finding, give the date and the replacement the provider names, and say the date is for the provider's own API (Bedrock, Vertex AI and Azure set their own). **Fix:** move to the named replacement. That is a model change, so it's a candidate to test before shipping, never a mechanical fix. Never recommend, anywhere in the report, a model the list shows as shut down or shutting down.
+0. **Model shut down, shutting down, or rerouted — check every resolved model first.** Look it up in `shutdowns.md` (see **Model shutdown dates** below). A call on a model that's already shut down fails today; one that's shutting down fails on its date; a rerouted model keeps answering, but from a different model, so quality and cost can change with no error. Rank these above every dollar finding, give the date and the replacement the provider names, and say the date is for the provider's own API (Bedrock, Vertex AI and Azure set their own). **Fix:** move to the named replacement. That is a model change, so it's a candidate to test before shipping, never a mechanical fix. Never recommend, anywhere in the report, a model the list shows as shut down or shutting down.
 1. **Uncached repeated context — usually the #1 leak.** *OpenAI caches automatically:* on gpt-4o and newer, a prompt of 1,024+ tokens gets its repeated prefix cached with no code change, so don't flag "no caching" on those calls; flag only a prompt whose changing part comes before the repeated part, which defeats the cache. Anthropic needs explicit `cache_control`. Is the call inside a loop or agent turn-loop that re-sends the same large prefix (system prompt, tool schemas, a growing transcript) every iteration with no prompt caching (`cache_control` for Anthropic, prompt caching for OpenAI, etc.)? Re-sent tokens at full price compound fast. **Fix:** cache the stable prefix (Anthropic `cache_control: {"type":"ephemeral"}` on system + tools + the rolling prefix; cache reads bill ~0.1×). **Caveat — caching changes what `input_tokens` means, so flag it when you recommend caching:** once caching is on, the cached prefix moves out of `input_tokens` into `cache_read_input_tokens`/`cache_creation_input_tokens`, so a cache hit can report ~0 input tokens while the real prompt fills the context window. Anything that reads `input_tokens` for a decision — context-window / elision guards, budget or spend caps, rate limiters, truncation — will then silently misfire (no error; the number just means something different now). Tell the user to audit every consumer of `input_tokens` and compare against the **sum of all three** input counters (`input_tokens + cache_creation_input_tokens + cache_read_input_tokens`). This is real: a caching fix once silently disabled a context guard exactly this way, and it was invisible to mocks — only a real-API run split the counters. (This caveat is Anthropic's. OpenAI's `prompt_tokens` already includes cached tokens.)
 2. **Frontier model on a simple task.** Is an expensive model (Opus / GPT-4-class / Sonnet) doing a narrow job — classification, routing, yes/no, extraction, a short label? **Fix:** a cheaper model, or a typed-decision model for pure classification. Flag as a **candidate** swap (see honesty rules).
 3. **Uncapped loops / no budget.** An agent or retry loop with no turn cap, or a batch run with no aggregate cost ceiling. **Fix:** a max-turns cap + an aggregate spend stop. Say that a cap makes long runs stop early, which callers may need to handle.
@@ -96,45 +96,12 @@ curl -s -X POST https://api.erabot.ai/v1/onboard \
 **Never send an email the user did not explicitly provide.** If they'd rather not share it, point them to `https://erabot.ai/start` and move on — no pressure.
 
 **2 · The review.** Then:
-> *Found this useful? A ⭐ review on the erabot plugin page helps other developers find it.*
+> *Found this useful? A ⭐ on https://github.com/erabot-ai/erabot-plugin helps other developers find it.*
 
 ## Scope / cost discipline
 This runs on the user's own agent (their tokens), so keep it efficient: inventory first, then deep-read only the highest-$ call sites rather than every file. A quick, sharp scan beats an exhaustive slow one.
 
 ## Model shutdown dates
-Checked 2026-12-06 against the providers' own pages: [OpenAI](https://developers.openai.com/api/docs/deprecations), [Anthropic](https://platform.claude.com/docs/en/about-claude/model-deprecations), [Google](https://aistudio.google.com/docs/deprecations). The dates are for each provider's own API. Match IDs exactly; for a dated snapshot that isn't listed, say it probably follows its alias and to check the provider's page. If a model isn't listed, don't guess its status. If today is more than 60 days after the checked date, say this list may be out of date and link the pages.
+The full list of every OpenAI, Anthropic and Google model that's shut down, shutting down or rerouted, with dates and the replacements the providers name, is in `shutdowns.md` in this skill's base directory. Read it once before step 0 and check every resolved model ID against it. Its notes on matching IDs and on Bedrock, Vertex AI and Azure dates apply.
 
-| Model IDs | Status | Date | Replacement the provider names |
-|---|---|---|---|
-| **OpenAI** | | | |
-| `gpt-4o`, `gpt-4o-2024-08-06`, `gpt-4o-2024-11-20` | shuts down | 2027-01-14 | `gpt-6-luna` |
-| `gpt-4o-mini`, `gpt-4o-mini-2024-07-18` | shuts down | 2027-01-14 | `gpt-6-luna` |
-| `gpt-4.1`, `gpt-4.1-2025-04-14` | shuts down | 2027-01-14 | `gpt-6-luna` |
-| `gpt-4.1-mini`, `gpt-4.1-mini-2025-04-14` | shuts down | 2027-01-14 | `gpt-6-luna` |
-| `gpt-5` | shuts down | 2026-12-11 | `gpt-6.2-sol` |
-| `gpt-5-mini` | shuts down | 2026-12-11 | `gpt-6.1-terra` |
-| `gpt-5-nano` | shuts down | 2026-12-11 | `gpt-6-luna` |
-| `o3` | shuts down | 2026-12-11 | `gpt-6.2-sol` |
-| `gpt-3.5-turbo` | shut down | 2026-10-23 | `gpt-5.6-terra` |
-| `gpt-4`, `gpt-4-turbo`, `gpt-4o-2024-05-13`, `o3-mini` | shut down | 2026-10-23 | `gpt-5.6-sol` |
-| `gpt-4.1-nano` | shut down | 2026-10-23 | `gpt-5.6-luna` |
-| `o4-mini` | shut down | 2026-10-23 | `gpt-5.6-terra` |
-| `gpt-4-turbo-preview`, `gpt-4-0125-preview` | shut down | 2026-03-26 | the page names `gpt-5` or `gpt-4.1`, both now shutting down too; use their rows |
-| Assistants API (`beta.assistants`, `beta.threads`) | shut down | 2026-08-26 | Responses API and Conversations API |
-| **Anthropic** | | | |
-| `claude-sonnet-4-5`, `claude-sonnet-4-5-20250929` | shut down | 2026-11-30 | `claude-sonnet-5-5` (still served as deprecated on Amazon Bedrock) |
-| `claude-opus-4-5`, `claude-opus-4-5-20251101` | shuts down | 2027-01-22 | `claude-opus-5-5` |
-| **Google** (Google calls these the earliest possible dates) | | | |
-| `gemini-2.5-pro` | rerouted | since 2026-12-01 | answered by `gemini-3.8-flash` |
-| `gemini-2.5-flash` | rerouted | since 2026-12-01 | answered by `gemini-3.5-flash-lite` |
-| `gemini-3.7-flash` | rerouted | now | answered by `gemini-3.8-flash` |
-| `gemini-3.5-flash` | rerouted | now | answered by `gemini-3.6-flash` |
-| `gemini-embedding-2-preview` | rerouted | since 2026-11-06 | answered by `gemini-embedding-2` |
-| `gemini-omni-1.1-flash` | rerouted | from 2026-12-03 | answered by `gemini-omni-1.2-flash` |
-| `gemini-4-argon` | rerouted | from 2026-12-15 | answered by `gemini-4-carbon` |
-| `gemini-2.5-flash-preview-tts`, `gemini-2.5-pro-preview-tts`, `gemini-3.1-flash-tts-preview` | shuts down | 2026-12-18 | `gemini-3.8-flash-tts` or `gemini-3.8-flash-lite-tts` |
-| `gemini-2.5-flash-image` | shuts down | 2027-03-15 | `gemini-3.1-flash-lite-image` |
-| `gemini-2.5-flash-native-audio-preview-12-2025` | shuts down | 2027-03-31 | `gemini-4-live` |
-| `gemini-3.1-flash-lite` | shuts down | 2027-05-07 | `gemini-3.5-flash-lite` |
-
-OpenAI fine-tunes follow their base model's date, and no organization can start a new self-serve fine-tuning job from 2026-12-15.
+If you can't read the file, the nearest deadlines as of 2026-12-10 are: `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, `o3` and `o3-pro` shut down 2026-12-11; `tts-1` and `tts-1-hd` 2027-01-06; `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` and `gpt-4.1-mini` 2027-01-14; `claude-opus-4-5` 2027-01-22; `whisper-1` 2027-02-26. `gemini-2.5-pro` and `gemini-2.5-flash` have been rerouted since 2026-12-01.
